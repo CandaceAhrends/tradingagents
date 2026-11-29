@@ -4,6 +4,8 @@ Reads each video frame and extracts the text and values shown on the chart.
 It keeps a rolling context of earlier frames so it can tell what changed.
 """
 
+import re
+
 from context_window import ContextWindow, Entry, image_tokens, text_tokens
 from video.reader import Frame
 
@@ -18,7 +20,9 @@ from agents.config import (
 
 SYSTEM_PROMPT = f"""You are the Frame Parser, an objective visual chart transcriber.
 You receive chronological screenshots of a live stock chart, one at a time.
-For the newest frame, extract exactly what is visible, as short labeled lines:
+For the newest frame, extract exactly what is visible, as short labeled lines.
+The FIRST line must be exactly "SYMBOL: <ticker>" (e.g. "SYMBOL: SMCI"), or
+"SYMBOL: unknown" if no ticker is readable.
 - TICKER / TIMEFRAME: symbol, interval, and any title text
 - PRICE: last price, open/high/low/close if shown, price axis range
 - TEXT: every other readable label, legend value, timestamp, or number
@@ -35,6 +39,17 @@ Report only what you can see. Write "unreadable" rather than guessing.
 Do not analyze or give trading advice; another agent does the analysis."""
 
 
+SYMBOL_RE = re.compile(r"^\W*SYMBOL[\s*:_]*\$?([A-Z][A-Z0-9.\-]{0,9})\b", re.M)
+
+
+def extract_ticker(transcript: str) -> str | None:
+    """The ticker from the parser's SYMBOL line, or None if unknown."""
+    m = SYMBOL_RE.search(transcript)
+    if not m or m.group(1) in {"UNKNOWN", "NONE", "NA"}:
+        return None
+    return m.group(1)
+
+
 class FrameParser:
     name = "Frame Parser"
 
@@ -46,6 +61,10 @@ class FrameParser:
             max_tokens=num_ctx,
             reserved_tokens=text_tokens(SYSTEM_PROMPT) + REPLY_RESERVE,
         )
+
+    def reset(self) -> None:
+        """Forget earlier frames (e.g. when the ticker on screen changes)."""
+        self.window.entries.clear()
 
     async def parse(self, frame: Frame) -> tuple[str, int]:
         """Return (extracted text, number of old frames dropped)."""

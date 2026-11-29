@@ -15,6 +15,8 @@ from agents.config import (
     analyst_client as client,
 )
 
+NEWS_RESERVE = 1024  # room for the news summary in the system prompt
+
 SYSTEM_PROMPT = f"""You are the Chart Analyst, a technical analyst for intraday stock charts.
 You receive a text transcript of each new chart frame from the Frame Parser.
 You do not see the chart itself; rely only on the transcript and earlier ones.
@@ -26,6 +28,7 @@ LEVELS: nearby support and resistance
 VOLUME: confirming or diverging from price
 CHANGE: what changed since the previous frame and why it matters
 WATCH: the next level or event that would confirm or invalidate the read
+NEWS: only if a news summary is given, whether it supports or conflicts with the chart
 Rules:
 - Take the EMA order exactly as the transcript lists it, top to bottom.
   A bearish stack has the 200/55/21 above price; do not call it bullish.
@@ -47,11 +50,23 @@ class ChartAnalyst:
         self.system = {"role": "system", "content": SYSTEM_PROMPT}
         self.window = ContextWindow(
             max_tokens=num_ctx,
-            reserved_tokens=text_tokens(SYSTEM_PROMPT) + REPLY_RESERVE,
+            reserved_tokens=text_tokens(SYSTEM_PROMPT) + NEWS_RESERVE + REPLY_RESERVE,
         )
 
-    async def analyze(self, frame_index: int, transcript: str) -> tuple[str, str]:
+    def reset(self) -> None:
+        """Forget earlier frames (e.g. when the ticker on screen changes)."""
+        self.window.entries.clear()
+
+    async def analyze(
+        self, frame_index: int, transcript: str, news_summary: str = "", ticker: str = ""
+    ) -> tuple[str, str]:
         """Return (analysis, thinking)."""
+        system = self.system
+        if news_summary:
+            system = {
+                "role": "system",
+                "content": f"{SYSTEM_PROMPT}\n\nLatest news summary for {ticker}:\n{news_summary}",
+            }
         user_msg = {
             "role": "user",
             "content": f"Frame #{frame_index} transcript:\n{transcript}",
@@ -60,7 +75,7 @@ class ChartAnalyst:
 
         resp = await client.chat(
             model=self.model,
-            messages=[self.system, *self.window.messages(), user_msg],
+            messages=[system, *self.window.messages(), user_msg],
             think=ANALYST_THINK,
             options={"num_ctx": self.num_ctx},
             keep_alive="30m",

@@ -1,9 +1,12 @@
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 from ollama import AsyncClient
 
 load_dotenv()
+# MASSIVE_API_KEY lives in the stock-scanner .env one level up.
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 
@@ -11,6 +14,8 @@ OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 # embedding length 2048, Q4_K_M quantization.
 PARSER_MODEL = os.getenv("PARSER_MODEL", os.getenv("AGENT_MODEL", "qwen3-vl:30b"))
 ANALYST_MODEL = os.getenv("ANALYST_MODEL", PARSER_MODEL)
+NEWS_MODEL = os.getenv("NEWS_MODEL", ANALYST_MODEL)
+NEWS_THINK = os.getenv("NEWS_THINK", "false").lower() == "true"
 
 NUM_CTX = int(os.getenv("NUM_CTX", "32768"))
 REPLY_RESERVE = int(os.getenv("REPLY_RESERVE", "8192"))
@@ -47,6 +52,10 @@ ANALYST_HOST = os.getenv("ANALYST_HOST", OLLAMA_HOST)
 analyst_client = (
     client if ANALYST_HOST == OLLAMA_HOST else AsyncClient(host=ANALYST_HOST)
 )
+# The News Analyst is text-only too; it runs next to the Chart Analyst
+# unless NEWS_HOST says otherwise.
+NEWS_HOST = os.getenv("NEWS_HOST", ANALYST_HOST)
+news_client = analyst_client if NEWS_HOST == ANALYST_HOST else AsyncClient(host=NEWS_HOST)
 
 
 async def check_model(model: str, ollama: AsyncClient = client) -> list[str]:

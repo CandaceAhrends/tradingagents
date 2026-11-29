@@ -3,3 +3,5 @@ numpy
 opencv-python
 ollama
 python-dotenv
+httpx
+langgraph
