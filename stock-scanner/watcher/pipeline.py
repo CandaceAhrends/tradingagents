@@ -1,10 +1,12 @@
 """Per-frame LangGraph pipeline.
 
-    parse_frame ─> fetch_news ─┬─(new articles)─> summarize_news ─┐
-                               └──────────────────────────────────┴─> check_change ─┬─> analyze_chart ─> END
-                                                                                     └─(nothing new)───> END
+    parse_frame ─┬─(new ticker)─> fetch_technicals ─┐
+                 └──────────────────────────────────┴─> fetch_news ─┬─(new articles)─> summarize_news ─┐
+                                                                    └──────────────────────────────────┴─> check_change ─┬─> analyze_chart ─> END
+                                                                                                                          └─(nothing new)───> END
 
 - parse_frame:     Frame Parser reads the image; the ticker comes from its SYMBOL line.
+- fetch_technicals: once per ticker, 5/9/21 EMA trend on 1-year daily and 4-hour bars.
 - fetch_news:      Massive news for the ticker on screen, at most every 15 min (NewsCache).
 - summarize_news:  News Analyst runs ONLY when the fetch returned articles not seen before.
 - check_change:    Chart Analyst is skipped when the chart's numbers are the same as the
@@ -39,6 +41,7 @@ class FrameState(TypedDict, total=False):
     new_articles: list[dict]
     news_summary: str
     news_updated: bool
+    technicals_updated: bool
     analysis: str
     thinking: str
     skipped: str
@@ -79,6 +82,9 @@ class FramePipeline:
         return {"transcript": transcript, "dropped": dropped,
                 "ticker": self.cache.ticker, "switched": switched}
 
+    async def fetch_technicals(self, state: FrameState) -> FrameState:
+        return {"technicals_updated": await self.cache.load_technicals()}
+
     async def fetch_news(self, state: FrameState) -> FrameState:
         return {"new_articles": await self.cache.refresh()}
 
@@ -93,17 +99,22 @@ class FramePipeline:
     async def analyze_chart(self, state: FrameState) -> FrameState:
         analysis, thinking = await self.analyst.analyze(
             state["frame"].index, state["transcript"],
-            news_summary=self.cache.summary, ticker=self.cache.ticker or "")
+            news_summary=self.cache.summary, ticker=self.cache.ticker or "",
+            technicals=self.cache.technicals)
         self._last_fingerprint = chart_fingerprint(state["transcript"])
         self._skipped_in_a_row = 0
         return {"analysis": analysis, "thinking": thinking}
 
     # ---- routing -----------------------------------------------------------
+    def route_ticker(self, state: FrameState) -> str:
+        return "fetch_technicals" if self.cache.technicals_due() else "fetch_news"
+
     def route_news(self, state: FrameState) -> str:
         return "summarize_news" if state.get("new_articles") else "check_change"
 
     def route_chart(self, state: FrameState) -> str:
-        if not SKIP_UNCHANGED or state.get("news_updated") or state.get("switched"):
+        if (not SKIP_UNCHANGED or state.get("news_updated") or state.get("switched")
+                or state.get("technicals_updated")):
             return "analyze_chart"
         fp = chart_fingerprint(state["transcript"])
         if fp and fp == self._last_fingerprint and self._skipped_in_a_row < MAX_SKIPPED:
@@ -114,13 +125,16 @@ class FramePipeline:
     def _build(self):
         g = StateGraph(FrameState)
         g.add_node("parse_frame", self.parse_frame)
+        g.add_node("fetch_technicals", self.fetch_technicals)
         g.add_node("fetch_news", self.fetch_news)
         g.add_node("summarize_news", self.summarize_news)
         g.add_node("check_change", self.check_change)
         g.add_node("analyze_chart", self.analyze_chart)
 
         g.add_edge(START, "parse_frame")
-        g.add_edge("parse_frame", "fetch_news")
+        g.add_conditional_edges("parse_frame", self.route_ticker,
+                                ["fetch_technicals", "fetch_news"])
+        g.add_edge("fetch_technicals", "fetch_news")
         g.add_conditional_edges("fetch_news", self.route_news,
                                 ["summarize_news", "check_change"])
         g.add_edge("summarize_news", "check_change")

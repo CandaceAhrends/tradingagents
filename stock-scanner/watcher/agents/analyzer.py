@@ -1,8 +1,14 @@
-"""Agent 2: Chart Analyst.
+"""Agent 2: Chart Analyst (the final analyst).
 
-Never sees the images. It reads the Frame Parser's text for each frame and
-analyzes the setup, keeping a rolling history of earlier frames' text.
+Never sees the images. For each frame it combines:
+  - the Frame Parser's text for the live chart,
+  - the higher-timeframe EMA trend (1-year daily, 4-hour),
+  - the News Analyst's latest summary,
+and keeps a rolling history of earlier frames' text.
 """
+
+import json
+
 
 from context_window import ContextWindow, Entry, text_tokens
 
@@ -18,8 +24,12 @@ from agents.config import (
 NEWS_RESERVE = 1024  # room for the news summary in the system prompt
 
 SYSTEM_PROMPT = f"""You are the Chart Analyst, a technical analyst for intraday stock charts.
-You receive a text transcript of each new chart frame from the Frame Parser.
-You do not see the chart itself; rely only on the transcript and earlier ones.
+You are the final analyst. For each frame you get:
+1. the Frame Parser's text transcript of the live chart (you do not see the chart),
+2. HIGHER TIMEFRAME technicals: 5/9/21 EMA trend on 1-year daily bars
+   (year_ema) and 4-hour bars (four_hour_ema): uptrend, downtrend or neither,
+3. the News Analyst's latest summary for the ticker.
+Items 2 and 3 appear below the rules when available.
 {EMA_LEGEND}
 For each new frame, reply in this shape, briefly:
 TREND: direction and strength
@@ -28,6 +38,7 @@ LEVELS: nearby support and resistance
 VOLUME: confirming or diverging from price
 CHANGE: what changed since the previous frame and why it matters
 WATCH: the next level or event that would confirm or invalidate the read
+HIGHER TF: whether the year and 4-hour trends agree with the live chart
 NEWS: only if a news summary is given, whether it supports or conflicts with the chart
 Rules:
 - Take the EMA order exactly as the transcript lists it, top to bottom.
@@ -58,15 +69,18 @@ class ChartAnalyst:
         self.window.entries.clear()
 
     async def analyze(
-        self, frame_index: int, transcript: str, news_summary: str = "", ticker: str = ""
+        self, frame_index: int, transcript: str, news_summary: str = "",
+        ticker: str = "", technicals: dict | None = None,
     ) -> tuple[str, str]:
         """Return (analysis, thinking)."""
-        system = self.system
+        extra = []
+        if technicals:
+            extra.append(f"Higher timeframe technicals for {ticker}:\n{json.dumps(technicals)}")
         if news_summary:
-            system = {
-                "role": "system",
-                "content": f"{SYSTEM_PROMPT}\n\nLatest news summary for {ticker}:\n{news_summary}",
-            }
+            extra.append(f"Latest news summary for {ticker}:\n{news_summary}")
+        system = self.system
+        if extra:
+            system = {"role": "system", "content": SYSTEM_PROMPT + "\n\n" + "\n\n".join(extra)}
         user_msg = {
             "role": "user",
             "content": f"Frame #{frame_index} transcript:\n{transcript}",

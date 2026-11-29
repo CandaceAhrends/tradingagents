@@ -11,6 +11,7 @@ import os
 import time
 
 from news.massive import NewsError, fetch_news
+from news.technicals import TechnicalsError, fetch_technicals
 
 NEWS_REFRESH_SEC = float(os.getenv("NEWS_REFRESH_SEC", "900"))
 NEWS_RETRY_SEC = float(os.getenv("NEWS_RETRY_SEC", "60"))
@@ -26,6 +27,9 @@ class NewsCache:
         self.articles: dict[str, dict] = {}
         self.summary: str = ""
         self.next_fetch_at: float = 0.0
+        # Higher-timeframe trend, fetched once per ticker (see technicals.py).
+        self.technicals: dict | None = None
+        self.next_technicals_at: float = 0.0
         self._candidate: str | None = None
         self._candidate_count = 0
 
@@ -33,6 +37,8 @@ class NewsCache:
         self.articles.clear()
         self.summary = ""
         self.next_fetch_at = 0.0
+        self.technicals = None
+        self.next_technicals_at = 0.0
 
     def observe(self, ticker: str | None) -> bool:
         """Record the ticker seen on this frame. Return True if it switched."""
@@ -72,3 +78,18 @@ class NewsCache:
         for a in new:
             self.articles[a["id"]] = a
         return new
+
+    def technicals_due(self, now: float | None = None) -> bool:
+        return (self.ticker is not None and self.technicals is None
+                and (now or time.time()) >= self.next_technicals_at)
+
+    async def load_technicals(self, now: float | None = None) -> bool:
+        """One-time fetch of the year / 4-hour EMA trend. True if loaded."""
+        now = now or time.time()
+        try:
+            self.technicals = await fetch_technicals(self.ticker)
+            return True
+        except TechnicalsError as e:
+            print(f"[technicals] {self.ticker}: {e}; retrying in {NEWS_RETRY_SEC:g}s")
+            self.next_technicals_at = now + NEWS_RETRY_SEC
+            return False

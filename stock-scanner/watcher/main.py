@@ -5,8 +5,9 @@ a LangGraph pipeline (see pipeline.py):
   1. Frame Parser (vision) extracts the text, values and ticker on the chart.
   2. News for that ticker is fetched from Massive every 15 minutes; the
      News Analyst runs only when there are articles it hasn't seen.
-  3. Chart Analyst reads the parser's text (plus the news summary) and
-     analyzes the setup. It's skipped when the chart hasn't changed.
+  3. Once per ticker, the 5/9/21 EMA trend on 1-year daily and 4-hour bars.
+  4. Chart Analyst (final) combines the parser's text, those technicals and
+     the news summary. It's skipped when nothing has changed.
 Each frame's result prints to the console, separated by a divider line.
 Stop with Ctrl+C.
 """
@@ -27,6 +28,7 @@ from agents.config import (  # noqa: E402
 from agents.news_agent import NewsAnalyst  # noqa: E402
 from agents.video_agent import FrameParser  # noqa: E402
 from news.cache import NewsCache  # noqa: E402
+from news.technicals import trend_summary  # noqa: E402
 from pipeline import FramePipeline, FrameState  # noqa: E402
 from video.reader import Frame, Reader  # noqa: E402
 
@@ -69,6 +71,9 @@ def print_result(pipe: FramePipeline, state: FrameState, elapsed: float) -> None
         print(SUB)
         print(f"[{pipe.news_analyst.name}] {len(state['new_articles'])} new article(s) for {cache.ticker}")
         print(state["news_summary"])
+    if state.get("technicals_updated"):
+        print(SUB)
+        print(f"[Technicals] {cache.ticker} {trend_summary(cache.technicals)}")
     print(SUB)
     if state.get("skipped"):
         print(f"[{analyst.name}] skipped: {state['skipped']}")
