@@ -1,0 +1,78 @@
+"""Agent 2: Chart Analyst.
+
+Never sees the images. It reads the Frame Parser's text for each frame and
+analyzes the setup, keeping a rolling history of earlier frames' text.
+"""
+
+from context_window import ContextWindow, Entry, text_tokens
+
+from agents.config import (
+    ANALYST_MODEL,
+    ANALYST_THINK,
+    EMA_LEGEND,
+    NUM_CTX,
+    REPLY_RESERVE,
+    analyst_client as client,
+)
+
+SYSTEM_PROMPT = f"""You are the Chart Analyst, a technical analyst for intraday stock charts.
+You receive a text transcript of each new chart frame from the Frame Parser.
+You do not see the chart itself; rely only on the transcript and earlier ones.
+{EMA_LEGEND}
+For each new frame, reply in this shape, briefly:
+TREND: direction and strength
+EMA STACK: order of 5/9/21/55/200, any crossovers or price reclaiming/losing an EMA
+LEVELS: nearby support and resistance
+VOLUME: confirming or diverging from price
+CHANGE: what changed since the previous frame and why it matters
+WATCH: the next level or event that would confirm or invalidate the read
+Rules:
+- Take the EMA order exactly as the transcript lists it, top to bottom.
+  A bearish stack has the 200/55/21 above price; do not call it bullish.
+- The header Volume is the current bar while it forms and resets each bar,
+  so do not compute percentage volume changes between frames from it.
+- Give price moves in cents or dollars, not basis points.
+- One frame is not a confirmed reversal. Say "possible" until the next
+  frames agree, and don't flip the trend call on a single small move.
+- Plain text only, no markdown bold.
+Describe the setup objectively. Do not give buy/sell instructions."""
+
+
+class ChartAnalyst:
+    name = "Chart Analyst"
+
+    def __init__(self, model: str = ANALYST_MODEL, num_ctx: int = NUM_CTX):
+        self.model = model
+        self.num_ctx = num_ctx
+        self.system = {"role": "system", "content": SYSTEM_PROMPT}
+        self.window = ContextWindow(
+            max_tokens=num_ctx,
+            reserved_tokens=text_tokens(SYSTEM_PROMPT) + REPLY_RESERVE,
+        )
+
+    async def analyze(self, frame_index: int, transcript: str) -> tuple[str, str]:
+        """Return (analysis, thinking)."""
+        user_msg = {
+            "role": "user",
+            "content": f"Frame #{frame_index} transcript:\n{transcript}",
+        }
+        self.window.make_room(text_tokens(user_msg["content"]))
+
+        resp = await client.chat(
+            model=self.model,
+            messages=[self.system, *self.window.messages(), user_msg],
+            think=ANALYST_THINK,
+            options={"num_ctx": self.num_ctx},
+            keep_alive="30m",
+        )
+        analysis = (resp.message.content or "").strip()
+        thinking = (resp.message.thinking or "").strip()
+
+        self.window.add(
+            Entry(
+                messages=[user_msg, {"role": "assistant", "content": analysis}],
+                tokens=text_tokens(user_msg["content"]) + text_tokens(analysis),
+                label=f"frame {frame_index}",
+            )
+        )
+        return analysis, thinking
