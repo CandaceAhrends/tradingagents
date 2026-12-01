@@ -12,6 +12,7 @@ import json
 
 from context_window import ContextWindow, Entry, text_tokens
 
+from news.market import MARKET
 from agents.config import (
     ANALYST_MODEL,
     ANALYST_THINK,
@@ -78,6 +79,8 @@ class ChartAnalyst:
             extra.append(f"Higher timeframe technicals for {ticker}:\n{json.dumps(technicals)}")
         if news_summary:
             extra.append(f"Latest news summary for {ticker}:\n{news_summary}")
+        if MARKET.note():
+            extra.append(MARKET.note())
         system = self.system
         if extra:
             system = {"role": "system", "content": SYSTEM_PROMPT + "\n\n" + "\n\n".join(extra)}

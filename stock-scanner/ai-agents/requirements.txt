@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+nats-py
+redis
+ollama
+httpx
+python-dotenv
+langgraph
+psycopg[binary,pool]
+beautifulsoup4
+langsmith
+google-genai

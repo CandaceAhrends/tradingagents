@@ -1,0 +1,16 @@
+# Local nats-server with JetStream for the workers and the ingester.
+#   docker compose up -d
+#   curl localhost:8222/jsz
+services:
+  nats:
+    image: nats:2.11
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    ports:
+      - "4222:4222"   # clients
+      - "8222:8222"   # monitoring (/jsz, /varz)
+    volumes:
+      - jetstream:/data
+    restart: unless-stopped
+
+volumes:
+  jetstream:

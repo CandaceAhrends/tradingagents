@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "market-data-consumer"
+version = "0.1.0"
+description = "JetStream workers for the Massive ingester: one process per ticker bucket."
+requires-python = ">=3.12"
+dependencies = [
+    "nats-py>=2.9",
+    "orjson>=3.10",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+]
+
+[project.scripts]
+workers-launch = "workers.launch:main"
+workers-worker = "workers.worker:main"
+workers-setup = "workers.jsadmin:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

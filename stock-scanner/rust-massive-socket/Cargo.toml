@@ -1,0 +1,25 @@
+[package]
+name = "ingester"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "ingester"
+path = "src/top-by-vol-socket.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+futures-util = "0.3"
+async-nats = "0.42"
+serde_json = { version = "1", features = ["raw_value"] }
+memchr = "2"
+bytes = "1"
+dotenvy = "0.15"
+anyhow = "1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
